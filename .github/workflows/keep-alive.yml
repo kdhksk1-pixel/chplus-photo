@@ -1,0 +1,16 @@
+name: Supabase Keep Alive
+
+on:
+  schedule:
+    # 3일마다 한국시간 오전 9시(UTC 00:00) 자동 실행
+    - cron: '0 0 */3 * *'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Supabase DB
+        run: |
+          curl -fsS "https://kkawvqwemwaofezyrnpl.supabase.co/rest/v1/albums?select=id&limit=1" \
+            -H "apikey: sb_publishable_Z3a0GCN6_VCK-OKvOhpAlA_9iz6hAeH"
