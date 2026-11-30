@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>CH PLUS+ 예배 사진 관리자</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen">
+
+  <!-- 0. 관리자 로그인 화면 -->
+  <div id="loginScreen" class="fixed inset-0 z-50 bg-slate-100 flex items-center justify-center p-4">
+    <form id="loginForm" class="bg-white w-full max-w-sm rounded-2xl shadow-md p-7 border border-slate-200 space-y-4">
+      <div class="text-center">
+        <span class="text-xs font-extrabold tracking-widest text-[#556D7D]">CH PLUS+ ADMIN</span>
+        <h2 class="text-xl font-bold text-slate-800 mt-1">관리자 로그인</h2>
+        <p class="text-xs text-slate-400 mt-1">한 번 로그인하면 자동 로그인 상태가 유지됩니다</p>
+      </div>
+
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-500 mb-1">이메일</label>
+          <input id="loginEmail" type="email" required placeholder="admin@chplus.org"
+            class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-[#556D7D]" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-500 mb-1">비밀번호</label>
+          <input id="loginPassword" type="password" required placeholder="비밀번호 입력"
+            class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-[#556D7D]" />
+        </div>
+      </div>
+
+      <p id="loginError" class="hidden text-xs text-red-500 text-center font-medium"></p>
+
+      <button id="loginBtn" type="submit"
+        class="w-full bg-[#556D7D] hover:bg-[#445967] text-[#F2E59F] font-bold py-3 rounded-xl text-sm transition disabled:opacity-50">
+        로그인
+      </button>
+    </form>
+  </div>
+
+  <!-- 로그인 후 보이는 관리자 본문 -->
+  <div id="adminApp" class="hidden">
+    <!-- 상단 헤더 -->
+    <header class="bg-[#556D7D] text-white shadow-sm">
+      <div class="max-w-4xl mx-auto px-6 py-4 flex items-center justify-between gap-3">
+        <div>
+          <span class="text-xs font-bold tracking-widest text-[#F2E59F]">CH PLUS+ ADMIN</span>
+          <h1 class="text-xl font-bold">예배 사진 폴더 관리</h1>
+        </div>
+        <div class="flex items-center gap-2">
+          <span id="statusBadge" class="hidden sm:inline-block text-xs bg-white/15 px-3 py-1 rounded-full">연결됨</span>
+          <button id="logoutBtn"
+            class="text-xs bg-white/15 hover:bg-white/25 px-3 py-1.5 rounded-lg font-semibold transition">
+            로그아웃
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="max-w-4xl mx-auto px-6 py-8 space-y-8">
+      <!-- 1. 폴더 / ZIP 업로드 영역 -->
+      <section class="bg-white rounded-2xl shadow-sm p-6 border border-slate-200">
+        <div class="flex items-center justify-between mb-4">
+          <h2 class="text-lg font-bold">폴더 업로드</h2>
+          <span class="text-xs text-slate-400">자동 용량 최적화(1920px) · 폴더 &amp; .zip 지원</span>
+        </div>
+
+        <div id="dropZone"
+          class="border-2 border-dashed border-slate-300 rounded-xl p-10 text-center transition hover:border-[#556D7D] hover:bg-slate-50">
+          <p class="text-base font-bold text-slate-700 mb-1">여기에 사진 폴더 또는 .zip 파일을 끌어다 놓으세요</p>
+          <p class="text-sm text-slate-400 mb-5">올릴 때 화질은 유지하면서 용량만 자동으로 줄여서 저장합니다</p>
+
+          <div class="flex flex-wrap items-center justify-center gap-3">
+            <label class="bg-[#556D7D] hover:bg-[#445967] text-white text-sm font-semibold px-5 py-2.5 rounded-lg cursor-pointer transition">
+              폴더 선택하기
+              <input id="folderInput" type="file" webkitdirectory directory multiple class="hidden" />
+            </label>
+            <label class="bg-white hover:bg-slate-100 text-[#556D7D] border border-[#556D7D] text-sm font-semibold px-5 py-2.5 rounded-lg cursor-pointer transition">
+              .zip 파일 선택하기
+              <input id="zipInput" type="file" accept=".zip" class="hidden" />
+            </label>
+          </div>
+        </div>
+
+        <div id="pendingBox" class="hidden mt-5 p-5 bg-slate-50 rounded-xl border border-slate-200 space-y-4">
+          <div class="flex items-center justify-between">
+            <span id="selectedInfo" class="text-sm font-bold text-[#556D7D]"></span>
+            <button id="cancelBtn" class="text-xs text-slate-400 hover:text-slate-700 font-medium">취소</button>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-500 mb-1">날짜 (예: 26.11.29)</label>
+              <input id="dateInput" type="text" placeholder="26.11.29"
+                class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:border-[#556D7D]" />
+            </div>
+            <div class="sm:col-span-2">
+              <label class="block text-xs font-semibold text-slate-500 mb-1">폴더명 (예: 주일예배)</label>
+              <input id="titleInput" type="text" placeholder="화면에 표시될 폴더명을 입력하세요"
+                class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:border-[#556D7D]" />
+            </div>
+          </div>
+
+          <button id="uploadBtn"
+            class="w-full bg-[#556D7D] hover:bg-[#445967] text-[#F2E59F] font-bold py-3 rounded-xl transition disabled:opacity-50">
+            업로드 시작
+          </button>
+
+          <div id="progressWrap" class="hidden space-y-1.5">
+            <div class="flex justify-between text-xs text-slate-600 font-medium">
+              <span id="progressText">준비 중...</span>
+              <span id="progressPercent">0%</span>
+            </div>
+            <div class="w-full bg-slate-200 rounded-full h-2.5 overflow-hidden">
+              <div id="progressBar" class="bg-[#556D7D] h-2.5 transition-all duration-200" style="width: 0%"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. 올라간 폴더 확인 리스트 -->
+      <section class="bg-white rounded-2xl shadow-sm p-6 border border-slate-200">
+        <div class="flex items-center justify-between mb-4">
+          <div class="flex items-center gap-2">
+            <h2 class="text-lg font-bold">올라간 폴더 확인</h2>
+            <span id="totalCount" class="text-xs bg-slate-100 text-slate-500 font-semibold px-2.5 py-0.5 rounded-full">0개</span>
+          </div>
+          <button id="refreshBtn" class="text-xs text-[#556D7D] font-semibold hover:underline">새로고침</button>
+        </div>
+
+        <div id="albumList" class="space-y-3">
+          <p class="text-sm text-slate-400 text-center py-8">목록을 불러오는 중...</p>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    // ▼ 1) Supabase 설정 (Publishable key만 아래 작은따옴표 안에 붙여넣으세요)
+    const SUPABASE_URL = 'https://kkawvqwemwaofezyrnpl.supabase.co';
+    const SUPABASE_ANON_KEY = 'sb_publishable_Z3a0GCN6_VCK-OKvOhpAlA_9iz6hAeH';
+
+    // ▼ 2) Cloudinary 설정
+    const CLOUDINARY_CLOUD_NAME = 'fmv1ghtt';
+    const CLOUDINARY_UPLOAD_PRESET = 'chplus_upload';
+
+    // ▼ 3) 자동 용량 최적화 기준
+    const MAX_IMAGE_SIDE = 1920;
+    const JPEG_QUALITY = 0.82;
+
+    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    let pendingFiles = [];
+
+    const loginScreen = document.getElementById('loginScreen');
+    const loginForm = document.getElementById('loginForm');
+    const loginEmail = document.getElementById('loginEmail');
+    const loginPassword = document.getElementById('loginPassword');
+    const loginError = document.getElementById('loginError');
+    const loginBtn = document.getElementById('loginBtn');
+    const adminApp = document.getElementById('adminApp');
+    const logoutBtn = document.getElementById('logoutBtn');
+
+    const dropZone = document.getElementById('dropZone');
+    const folderInput = document.getElementById('folderInput');
+    const zipInput = document.getElementById('zipInput');
+    const pendingBox = document.getElementById('pendingBox');
+    const selectedInfo = document.getElementById('selectedInfo');
+    const dateInput = document.getElementById('dateInput');
+    const titleInput = document.getElementById('titleInput');
+    const uploadBtn = document.getElementById('uploadBtn');
+    const cancelBtn = document.getElementById('cancelBtn');
+    const progressWrap = document.getElementById('progressWrap');
+    const progressText = document.getElementById('progressText');
+    const progressPercent = document.getElementById('progressPercent');
+    const progressBar = document.getElementById('progressBar');
+    const albumList = document.getElementById('albumList');
+    const totalCount = document.getElementById('totalCount');
+    const statusBadge = document.getElementById('statusBadge');
+
+    // 로그인 상태 전환
+    function setAuthUI(session) {
+      if (session) {
+        loginScreen.classList.add('hidden');
+        adminApp.classList.remove('hidden');
+        statusBadge.textContent = session.user.email;
+        loadAlbums();
+      } else {
+        adminApp.classList.add('hidden');
+        loginScreen.classList.remove('hidden');
+      }
+    }
+
+    // 로그인 처리
+    loginForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      loginError.classList.add('hidden');
+      loginBtn.disabled = true;
+      loginBtn.textContent = '로그인 중...';
+
+      const { data, error } = await sb.auth.signInWithPassword({
+        email: loginEmail.value.trim(),
+        password: loginPassword.value
+      });
+
+      loginBtn.disabled = false;
+      loginBtn.textContent = '로그인';
+
+      if (error) {
+        loginError.textContent = '이메일 또는 비밀번호가 올바르지 않습니다.';
+        loginError.classList.remove('hidden');
+        return;
+      }
+
+      loginPassword.value = '';
+      setAuthUI(data.session);
+    });
+
+    // 로그아웃 처리
+    logoutBtn.addEventListener('click', async () => {
+      if (!confirm('로그아웃 할까요?')) return;
+      await sb.auth.signOut();
+      setAuthUI(null);
+    });
+
+    // 페이지 접속 시 자동 로그인 확인
+    sb.auth.getSession().then(({ data }) => setAuthUI(data.session));
+    sb.auth.onAuthStateChange((_event, session) => setAuthUI(session));
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, (m) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[m]));
+    }
+
+    function isValidImageName(name) {
+      if (name.includes('__MACOSX') || name.split('/').pop().startsWith('._')) return false;
+      return /\.(jpe?g|png|webp|gif)$/i.test(name);
+    }
+
+    function parseFolderName(rawName) {
+      const cleanName = rawName.replace(/\.zip$/i, '').trim();
+      const match = cleanName.match(/(?:20)?(\d{2})[.\-_]?(\d{2})[.\-_]?(\d{2})/);
+      let dateStr = '';
+      let title = cleanName;
+
+      if (match) {
+        dateStr = `${match[1]}.${match[2]}.${match[3]}`;
+        title = cleanName.replace(match[0], '').replace(/^[\s\-_.]+/, '').trim();
+      } else {
+        const now = new Date();
+        const yy = String(now.getFullYear()).slice(-2);
+        const mm = String(now.getMonth() + 1).padStart(2, '0');
+        const dd = String(now.getDate()).padStart(2, '0');
+        dateStr = `${yy}.${mm}.${dd}`;
+      }
+      return { dateStr, title: title || '주일예배' };
+    }
+
+    function resizeImage(blob) {
+      return new Promise((resolve) => {
+        const img = new Image();
+        const objectUrl = URL.createObjectURL(blob);
+
+        img.onload = () => {
+          URL.revokeObjectURL(objectUrl);
+          let { width, height } = img;
+          const longest = Math.max(width, height);
+          if (longest > MAX_IMAGE_SIDE) {
+            const ratio = MAX_IMAGE_SIDE / longest;
+            width = Math.round(width * ratio);
+            height = Math.round(height * ratio);
+          }
+
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, width, height);
+
+          canvas.toBlob(
+            (compressed) => resolve(compressed || blob),
+            'image/jpeg',
+            JPEG_QUALITY
+          );
+        };
+
+        img.onerror = () => {
+          URL.revokeObjectURL(objectUrl);
+          resolve(blob);
+        };
+
+        img.src = objectUrl;
+      });
+    }
+
+    async function uploadToCloudinary(blob, fileName, folderPath) {
+      const formData = new FormData();
+      const safeFileName = fileName.replace(/\.[^.]+$/, '') + '.jpg';
+      formData.append('file', blob, safeFileName);
+      formData.append('upload_preset', CLOUDINARY_UPLOAD_PRESET);
+      formData.append('folder', folderPath);
+
+      const res = await fetch(
+        `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`,
+        { method: 'POST', body: formData }
+      );
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Cloudinary 업로드 실패');
+      return { imageUrl: data.secure_url, publicId: data.public_id };
+    }
+
+    async function extractZipFile(zipFile) {
+      selectedInfo.textContent = 'ZIP 파일 압축 해제 중...';
+      pendingBox.classList.remove('hidden');
+
+      const zip = await JSZip.loadAsync(zipFile);
+      const extracted = [];
+      let detectedFolder = zipFile.name;
+
+      for (const [relativePath, entry] of Object.entries(zip.files)) {
+        if (entry.dir || !isValidImageName(relativePath)) continue;
+        const parts = relativePath.split('/');
+        if (parts.length > 1 && detectedFolder === zipFile.name) detectedFolder = parts[0];
+        const blob = await entry.async('blob');
+        extracted.push({ name: parts[parts.length - 1], blob, size: blob.size });
+      }
+      return { files: extracted, folderName: detectedFolder };
+    }
+
+    async function readEntryFiles(entry) {
+      if (entry.isFile) return new Promise((resolve) => entry.file((f) => resolve([f]), () => resolve([])));
+      if (entry.isDirectory) {
+        const reader = entry.createReader();
+        const entries = [];
+        while (true) {
+          const batch = await new Promise((resolve) => reader.readEntries(resolve, () => resolve([])));
+          if (!batch.length) break;
+          entries.push(...batch);
+        }
+        return (await Promise.all(entries.map(readEntryFiles))).flat();
+      }
+      return [];
+    }
+
+    function showPending(fileObjects, rawFolderName) {
+      if (!fileObjects.length) {
+        alert('이미지 파일(.jpg, .png 등)을 찾을 수 없습니다.');
+        pendingBox.classList.add('hidden');
+        return;
+      }
+      fileObjects.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+      pendingFiles = fileObjects;
+
+      const totalMB = (fileObjects.reduce((s, f) => s + f.size, 0) / (1024 * 1024)).toFixed(1);
+      const { dateStr, title } = parseFolderName(rawFolderName);
+
+      selectedInfo.textContent = `준비 완료: 사진 ${fileObjects.length}장 (원본 ${totalMB}MB → 자동 압축 후 업로드)`;
+      dateInput.value = dateStr;
+      titleInput.value = title;
+      pendingBox.classList.remove('hidden');
+      progressWrap.classList.add('hidden');
+    }
+
+    folderInput.addEventListener('change', (e) => {
+      const files = Array.from(e.target.files).filter((f) => isValidImageName(f.name));
+      if (!files.length) return alert('선택한 폴더에 사진이 없습니다.');
+      const folderName = files[0].webkitRelativePath?.split('/')[0] || '주일예배';
+      showPending(files.map((f) => ({ name: f.name, blob: f, size: f.size })), folderName);
+    });
+
+    zipInput.addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      try {
+        const { files, folderName } = await extractZipFile(file);
+        showPending(files, folderName);
+      } catch {
+        alert('ZIP 파일을 읽는 중 오류가 발생했습니다.');
+        pendingBox.classList.add('hidden');
+      }
+    });
+
+    dropZone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropZone.classList.add('border-[#556D7D]', 'bg-slate-50');
+    });
+    dropZone.addEventListener('dragleave', () => {
+      dropZone.classList.remove('border-[#556D7D]', 'bg-slate-50');
+    });
+    dropZone.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('border-[#556D7D]', 'bg-slate-50');
+      const items = Array.from(e.dataTransfer.items || []);
+      if (!items.length) return;
+
+      const firstFile = items[0].getAsFile?.();
+      if (items.length === 1 && firstFile && /\.zip$/i.test(firstFile.name)) {
+        try {
+          const { files, folderName } = await extractZipFile(firstFile);
+          showPending(files, folderName);
+        } catch {
+          alert('ZIP 파일을 읽지 못했습니다.');
+          pendingBox.classList.add('hidden');
+        }
+        return;
+      }
+
+      let folderName = '주일예배';
+      const collected = [];
+      for (const item of items) {
+        const entry = item.webkitGetAsEntry?.();
+        if (entry) {
+          if (entry.isDirectory) folderName = entry.name;
+          collected.push(...(await readEntryFiles(entry)));
+        }
+      }
+      const valid = collected
+        .filter((f) => isValidImageName(f.name))
+        .map((f) => ({ name: f.name, blob: f, size: f.size }));
+      showPending(valid, folderName);
+    });
+
+    cancelBtn.addEventListener('click', () => {
+      pendingFiles = [];
+      folderInput.value = '';
+      zipInput.value = '';
+      pendingBox.classList.add('hidden');
+    });
+
+    uploadBtn.addEventListener('click', async () => {
+      if (!pendingFiles.length) return;
+      const eventDate = dateInput.value.trim();
+      const title = titleInput.value.trim();
+      if (!eventDate || !title) return alert('날짜와 폴더명을 모두 입력해주세요.');
+
+      uploadBtn.disabled = true;
+      progressWrap.classList.remove('hidden');
+      progressBar.style.width = '0%';
+      progressPercent.textContent = '0%';
+
+      try {
+        const folderKey = `chplus/${eventDate.replace(/[^0-9]/g, '')}_${Date.now()}`;
+        const uploadedPhotos = [];
+        let originalBytes = 0;
+        let compressedBytes = 0;
+
+        for (let i = 0; i < pendingFiles.length; i++) {
+          const item = pendingFiles[i];
+          originalBytes += item.size;
+
+          progressText.textContent = `압축 및 업로드 중... (${i + 1} / ${pendingFiles.length}장)`;
+          const resizedBlob = await resizeImage(item.blob);
+          compressedBytes += resizedBlob.size;
+
+          const { imageUrl, publicId } = await uploadToCloudinary(resizedBlob, item.name, folderKey);
+          uploadedPhotos.push({
+            image_url: imageUrl,
+            storage_path: publicId,
+            file_name: item.name
+          });
+
+          const pct = Math.round(((i + 1) / pendingFiles.length) * 100);
+          progressPercent.textContent = `${pct}%`;
+          progressBar.style.width = `${pct}%`;
+        }
+
+        progressText.textContent = '목록 저장 중...';
+
+        const { data: album, error: albumErr } = await sb
+          .from('albums')
+          .insert({
+            event_date: eventDate,
+            title,
+            cover_url: uploadedPhotos[0].image_url,
+            photo_count: uploadedPhotos.length
+          })
+          .select()
+          .single();
+        if (albumErr) throw albumErr;
+
+        const photoRows = uploadedPhotos.map((p) => ({ ...p, album_id: album.id }));
+        const { error: photosErr } = await sb.from('photos').insert(photoRows);
+        if (photosErr) throw photosErr;
+
+        const origMB = (originalBytes / (1024 * 1024)).toFixed(1);
+        const compMB = (compressedBytes / (1024 * 1024)).toFixed(1);
+        alert(`'${eventDate} ${title}' 업로드 완료!\n(원본 ${origMB}MB → ${compMB}MB로 자동 최적화됨)`);
+
+        pendingFiles = [];
+        folderInput.value = '';
+        zipInput.value = '';
+        pendingBox.classList.add('hidden');
+        await loadAlbums();
+      } catch (err) {
+        console.error(err);
+        alert('업로드 실패: ' + err.message);
+      } finally {
+        uploadBtn.disabled = false;
+      }
+    });
+
+    async function loadAlbums() {
+      const { data, error } = await sb
+        .from('albums')
+        .select('*')
+        .order('event_date', { ascending: false })
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        albumList.innerHTML = `<p class="text-sm text-red-500 text-center py-8">목록 로드 실패: ${escapeHtml(error.message)}</p>`;
+        return;
+      }
+
+      totalCount.textContent = `${data.length}개`;
+      if (!data.length) {
+        albumList.innerHTML = `<p class="text-sm text-slate-400 text-center py-8">아직 올라간 폴더가 없습니다. 위에서 첫 폴더를 올려보세요!</p>`;
+        return;
+      }
+
+      albumList.innerHTML = data.map((a) => `
+        <div class="flex items-center justify-between p-3 rounded-xl border border-slate-200 hover:bg-slate-50 transition">
+          <div class="flex items-center gap-4 min-w-0">
+            <img src="${escapeHtml(a.cover_url || '')}" alt="" class="w-14 h-14 rounded-lg object-cover bg-slate-200 shrink-0" />
+            <div class="min-w-0">
+              <span class="inline-block text-[11px] font-bold bg-[#556D7D]/10 text-[#556D7D] px-2 py-0.5 rounded mb-0.5">${escapeHtml(a.event_date)}</span>
+              <p class="font-bold text-slate-800 truncate">${escapeHtml(a.title)}</p>
+              <p class="text-xs text-slate-400">사진 ${a.photo_count}장</p>
+            </div>
+          </div>
+          <button onclick="deleteAlbum('${a.id}', '${escapeHtml(a.title).replace(/'/g, "\\'")}')"
+            class="text-xs text-red-500 hover:bg-red-50 px-3 py-2 rounded-lg font-semibold shrink-0">
+            삭제
+          </button>
+        </div>
+      `).join('');
+    }
+
+    async function deleteAlbum(albumId, title) {
+      if (!confirm(`'${title}' 폴더를 목록에서 삭제할까요?`)) return;
+      const { error } = await sb.from('albums').delete().eq('id', albumId);
+      if (error) return alert('삭제 실패: ' + error.message);
+      await loadAlbums();
+    }
+
+    document.getElementById('refreshBtn').addEventListener('click', loadAlbums);
+  </script>
+</body>
+</html>
