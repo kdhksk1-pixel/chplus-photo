@@ -26,20 +26,6 @@
     </div>
   </header>
 
-  <!-- 인앱 브라우저(아이윌/카톡 등) 감지 시에만 표시되는 안내 배너 -->
-  <div id="inAppBanner" class="hidden bg-amber-50 border-b border-amber-200 px-4 py-2.5">
-    <div class="max-w-4xl mx-auto flex items-center justify-between gap-3">
-      <p class="text-xs text-amber-900 leading-snug">
-        <strong class="font-bold">앱 내에서는 사진 저장이 제한될 수 있습니다.</strong><br class="sm:hidden" />
-        링크 복사 후 Chrome/Safari에서 열어주세요.
-      </p>
-      <button id="inAppActionBtn"
-        class="shrink-0 bg-[#556D7D] text-[#F2E59F] text-xs font-bold px-3 py-1.5 rounded-lg active:scale-95 transition">
-        링크 복사
-      </button>
-    </div>
-  </div>
-
   <!-- 1. 메인 화면 (앨범 목록) -->
   <main id="homeView" class="flex-1 max-w-4xl w-full mx-auto px-4 py-5 space-y-4">
     <!-- 검색 + 연도 필터 -->
@@ -160,8 +146,6 @@
     const homeView = document.getElementById('homeView');
     const detailView = document.getElementById('detailView');
     const headerSub = document.getElementById('headerSub');
-    const inAppBanner = document.getElementById('inAppBanner');
-    const inAppActionBtn = document.getElementById('inAppActionBtn');
     const searchInput = document.getElementById('searchInput');
     const yearFilters = document.getElementById('yearFilters');
     const albumGrid = document.getElementById('albumGrid');
@@ -233,14 +217,7 @@
         }
         return;
       }
-      await copyCurrentPageLink(inAppActionBtn);
-    }
-
-    // 인앱 브라우저일 때 상단 배너 활성화
-    if (isInAppBrowser) {
-      inAppBanner.classList.remove('hidden');
-      inAppActionBtn.textContent = isKakao ? '외부 브라우저로 열기' : '링크 복사';
-      inAppActionBtn.addEventListener('click', handleInAppGuide);
+      await copyCurrentPageLink();
     }
 
     function escapeHtml(str) {
