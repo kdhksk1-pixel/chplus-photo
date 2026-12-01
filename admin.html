@@ -139,6 +139,50 @@
     </main>
   </div>
 
+  <!-- 3. 개별 사진 관리 모달 -->
+  <div id="photoManageModal" class="hidden fixed inset-0 z-40 bg-black/60 flex items-center justify-center p-3 sm:p-6">
+    <div class="bg-white w-full max-w-3xl max-h-[88vh] rounded-2xl shadow-xl flex flex-col overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <span id="manageModalDate" class="text-[11px] font-bold bg-[#556D7D]/10 text-[#556D7D] px-2 py-0.5 rounded"></span>
+            <span id="manageModalCount" class="text-xs text-slate-400 font-medium"></span>
+          </div>
+          <h3 id="manageModalTitle" class="text-base font-bold text-slate-800 truncate mt-1"></h3>
+        </div>
+        <button id="closeManageModalBtn"
+          class="w-9 h-9 flex items-center justify-center rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold shrink-0">
+          ✕
+        </button>
+      </div>
+
+      <div class="p-4 overflow-y-auto flex-1">
+        <p class="text-xs text-slate-400 mb-3">사진을 눌러 크게 확인하거나, 우측 상단 버튼으로 1장만 삭제할 수 있습니다.</p>
+        <div id="managePhotoGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4. 삭제 전 사진 크게 보기 -->
+  <div id="photoPreviewOverlay" class="hidden fixed inset-0 z-50 bg-black/95 flex flex-col">
+    <div class="flex items-center justify-between px-4 h-14 text-white shrink-0">
+      <span id="previewFileName" class="text-xs text-white/75 truncate pr-3"></span>
+      <div class="flex items-center gap-2 shrink-0">
+        <button id="previewDeleteBtn"
+          class="bg-red-500 hover:bg-red-600 text-white text-xs font-bold px-3.5 py-2 rounded-lg transition">
+          이 사진 삭제
+        </button>
+        <button id="closePreviewBtn"
+          class="w-9 h-9 flex items-center justify-center rounded-lg bg-white/15 hover:bg-white/25 text-white text-lg">
+          ✕
+        </button>
+      </div>
+    </div>
+    <div class="flex-1 flex items-center justify-center p-3 overflow-hidden">
+      <img id="previewImg" src="" alt="사진 미리보기" class="max-h-full max-w-full object-contain" />
+    </div>
+  </div>
+
   <script>
     // ▼ 1) Supabase 설정 (Publishable key만 아래 작은따옴표 안에 붙여넣으세요)
     const SUPABASE_URL = 'https://kkawvqwemwaofezyrnpl.supabase.co';
@@ -155,6 +199,10 @@
     const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
     let pendingFiles = [];
+    let cachedAlbums = [];
+    let managingAlbum = null;
+    let managingPhotos = [];
+    let previewPhotoId = null;
 
     const loginScreen = document.getElementById('loginScreen');
     const loginForm = document.getElementById('loginForm');
@@ -181,6 +229,19 @@
     const albumList = document.getElementById('albumList');
     const totalCount = document.getElementById('totalCount');
     const statusBadge = document.getElementById('statusBadge');
+
+    const photoManageModal = document.getElementById('photoManageModal');
+    const manageModalDate = document.getElementById('manageModalDate');
+    const manageModalTitle = document.getElementById('manageModalTitle');
+    const manageModalCount = document.getElementById('manageModalCount');
+    const managePhotoGrid = document.getElementById('managePhotoGrid');
+    const closeManageModalBtn = document.getElementById('closeManageModalBtn');
+
+    const photoPreviewOverlay = document.getElementById('photoPreviewOverlay');
+    const previewImg = document.getElementById('previewImg');
+    const previewFileName = document.getElementById('previewFileName');
+    const previewDeleteBtn = document.getElementById('previewDeleteBtn');
+    const closePreviewBtn = document.getElementById('closePreviewBtn');
 
     // 로그인 상태 전환
     function setAuthUI(session) {
@@ -232,7 +293,7 @@
     sb.auth.onAuthStateChange((_event, session) => setAuthUI(session));
 
     function escapeHtml(str) {
-      return String(str).replace(/[&<>"']/g, (m) => ({
+      return String(str || '').replace(/[&<>"']/g, (m) => ({
         '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
       }[m]));
     }
@@ -516,15 +577,16 @@
         return;
       }
 
-      totalCount.textContent = `${data.length}개`;
-      if (!data.length) {
+      cachedAlbums = data || [];
+      totalCount.textContent = `${cachedAlbums.length}개`;
+      if (!cachedAlbums.length) {
         albumList.innerHTML = `<p class="text-sm text-slate-400 text-center py-8">아직 올라간 폴더가 없습니다. 위에서 첫 폴더를 올려보세요!</p>`;
         return;
       }
 
-      albumList.innerHTML = data.map((a) => `
-        <div class="flex items-center justify-between p-3 rounded-xl border border-slate-200 hover:bg-slate-50 transition">
-          <div class="flex items-center gap-4 min-w-0">
+      albumList.innerHTML = cachedAlbums.map((a) => `
+        <div class="flex items-center justify-between gap-2 p-3 rounded-xl border border-slate-200 hover:bg-slate-50 transition">
+          <div onclick="openPhotoManager('${a.id}')" class="flex items-center gap-3 min-w-0 flex-1 cursor-pointer">
             <img src="${escapeHtml(a.cover_url || '')}" alt="" class="w-14 h-14 rounded-lg object-cover bg-slate-200 shrink-0" />
             <div class="min-w-0">
               <span class="inline-block text-[11px] font-bold bg-[#556D7D]/10 text-[#556D7D] px-2 py-0.5 rounded mb-0.5">${escapeHtml(a.event_date)}</span>
@@ -532,20 +594,155 @@
               <p class="text-xs text-slate-400">사진 ${a.photo_count}장</p>
             </div>
           </div>
-          <button onclick="deleteAlbum('${a.id}', '${escapeHtml(a.title).replace(/'/g, "\\'")}')"
-            class="text-xs text-red-500 hover:bg-red-50 px-3 py-2 rounded-lg font-semibold shrink-0">
+          <div class="flex flex-col sm:flex-row items-end sm:items-center gap-1 shrink-0">
+            <button onclick="openPhotoManager('${a.id}')"
+              class="text-xs text-[#556D7D] bg-[#556D7D]/10 hover:bg-[#556D7D]/20 px-2.5 py-1.5 rounded-lg font-semibold">
+              사진 관리
+            </button>
+            <button onclick="deleteAlbum('${a.id}', '${escapeHtml(a.title).replace(/'/g, "\\'")}')"
+              class="text-xs text-red-500 hover:bg-red-50 px-2.5 py-1.5 rounded-lg font-semibold">
+              폴더 삭제
+            </button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function deleteAlbum(albumId, title) {
+      if (!confirm(`'${title}' 폴더 전체를 목록에서 삭제할까요?`)) return;
+      const { error } = await sb.from('albums').delete().eq('id', albumId);
+      if (error) return alert('삭제 실패: ' + error.message);
+      await loadAlbums();
+    }
+
+    // 개별 사진 관리 모달 열기
+    async function openPhotoManager(albumId) {
+      const album = cachedAlbums.find((a) => a.id === albumId);
+      if (!album) return;
+
+      managingAlbum = { ...album };
+      manageModalDate.textContent = album.event_date;
+      manageModalTitle.textContent = album.title;
+      manageModalCount.textContent = `사진 ${album.photo_count}장`;
+      managePhotoGrid.innerHTML = `<p class="col-span-full text-center text-sm text-slate-400 py-12">사진을 불러오는 중...</p>`;
+
+      photoManageModal.classList.remove('hidden');
+      document.body.style.overflow = 'hidden';
+
+      const { data: photos, error } = await sb
+        .from('photos')
+        .select('*')
+        .eq('album_id', albumId)
+        .order('created_at', { ascending: true });
+
+      if (error) {
+        managePhotoGrid.innerHTML = `<p class="col-span-full text-center text-sm text-red-500 py-12">사진 로드 실패: ${escapeHtml(error.message)}</p>`;
+        return;
+      }
+
+      managingPhotos = photos || [];
+      renderManagePhotos();
+    }
+
+    function renderManagePhotos() {
+      manageModalCount.textContent = `사진 ${managingPhotos.length}장`;
+
+      if (!managingPhotos.length) {
+        managePhotoGrid.innerHTML = `<p class="col-span-full text-center text-sm text-slate-400 py-12">남아 있는 사진이 없습니다.</p>`;
+        return;
+      }
+
+      managePhotoGrid.innerHTML = managingPhotos.map((p, idx) => `
+        <div class="relative group aspect-square bg-slate-200 rounded-xl overflow-hidden border border-slate-200">
+          <img src="${escapeHtml(p.image_url)}" alt="${escapeHtml(p.file_name)}" loading="lazy"
+            onclick="openPhotoPreview('${p.id}')"
+            class="w-full h-full object-cover cursor-pointer" />
+          <span class="absolute bottom-1.5 left-1.5 bg-black/55 text-white text-[10px] font-semibold px-1.5 py-0.5 rounded">
+            #${idx + 1}
+          </span>
+          <button onclick="deleteSinglePhoto('${p.id}')"
+            class="absolute top-1.5 right-1.5 bg-red-500/90 hover:bg-red-600 text-white text-[11px] font-bold px-2 py-1 rounded-md shadow">
             삭제
           </button>
         </div>
       `).join('');
     }
 
-    async function deleteAlbum(albumId, title) {
-      if (!confirm(`'${title}' 폴더를 목록에서 삭제할까요?`)) return;
-      const { error } = await sb.from('albums').delete().eq('id', albumId);
-      if (error) return alert('삭제 실패: ' + error.message);
+    function closePhotoManager() {
+      closePhotoPreview();
+      photoManageModal.classList.add('hidden');
+      document.body.style.overflow = '';
+      managingAlbum = null;
+      managingPhotos = [];
+    }
+
+    function openPhotoPreview(photoId) {
+      const photo = managingPhotos.find((p) => p.id === photoId);
+      if (!photo) return;
+      previewPhotoId = photoId;
+      previewImg.src = photo.image_url;
+      previewFileName.textContent = photo.file_name || '사진 미리보기';
+      photoPreviewOverlay.classList.remove('hidden');
+    }
+
+    function closePhotoPreview() {
+      photoPreviewOverlay.classList.add('hidden');
+      previewPhotoId = null;
+      previewImg.src = '';
+    }
+
+    async function deleteSinglePhoto(photoId) {
+      if (!managingAlbum) return;
+      if (!confirm('이 사진 1장만 삭제할까요?\n(성도님 갤러리에서 즉시 사라집니다)')) return;
+
+      const target = managingPhotos.find((p) => p.id === photoId);
+      if (!target) return;
+
+      const { error: delErr } = await sb.from('photos').delete().eq('id', photoId);
+      if (delErr) {
+        alert('사진 삭제 실패: ' + delErr.message);
+        return;
+      }
+
+      const remaining = managingPhotos.filter((p) => p.id !== photoId);
+      const updates = { photo_count: remaining.length };
+
+      // 지운 사진이 폴더 대표 썸네일이었다면 다음 사진으로 자동 교체
+      if (managingAlbum.cover_url === target.image_url) {
+        updates.cover_url = remaining[0]?.image_url || '';
+      }
+
+      const { error: updErr } = await sb
+        .from('albums')
+        .update(updates)
+        .eq('id', managingAlbum.id);
+
+      if (updErr) {
+        console.error('앨범 장수 업데이트 실패:', updErr);
+      } else {
+        managingAlbum.photo_count = updates.photo_count;
+        if ('cover_url' in updates) managingAlbum.cover_url = updates.cover_url;
+      }
+
+      managingPhotos = remaining;
+      if (previewPhotoId === photoId) closePhotoPreview();
+      renderManagePhotos();
       await loadAlbums();
     }
+
+    closeManageModalBtn.addEventListener('click', closePhotoManager);
+    photoManageModal.addEventListener('click', (e) => {
+      if (e.target === photoManageModal) closePhotoManager();
+    });
+    closePreviewBtn.addEventListener('click', closePhotoPreview);
+    previewDeleteBtn.addEventListener('click', () => {
+      if (previewPhotoId) deleteSinglePhoto(previewPhotoId);
+    });
+    window.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      if (!photoPreviewOverlay.classList.contains('hidden')) closePhotoPreview();
+      else if (!photoManageModal.classList.contains('hidden')) closePhotoManager();
+    });
 
     document.getElementById('refreshBtn').addEventListener('click', loadAlbums);
   </script>
