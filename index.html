@@ -111,7 +111,7 @@
       </button>
 
       <img id="lightboxImg" src="" alt="예배 사진"
-        class="max-h-full max-w-full object-contain select-none transition-opacity duration-150" />
+        class="max-h-full max-w-full object-contain transition-opacity duration-150" />
 
       <button id="nextPhotoBtn"
         class="hidden sm:flex absolute right-3 z-10 w-10 h-10 items-center justify-center rounded-full bg-white/15 hover:bg-white/30 text-white text-xl">
@@ -195,6 +195,11 @@
         else url.searchParams.delete('album');
         window.history.pushState({ albumId }, '', url.toString());
       } catch (_) {}
+    }
+
+    function getCloudinaryDownloadUrl(url) {
+      if (!url || !url.includes('/image/upload/')) return url;
+      return url.replace('/image/upload/', '/image/upload/fl_attachment/');
     }
 
     async function loadAlbums() {
@@ -377,6 +382,26 @@
       const photo = currentPhotos[currentPhotoIdx];
       if (!photo) return;
 
+      const ua = navigator.userAgent;
+      const isKakao = /KAKAOTALK/i.test(ua);
+      const isIOS = /iPhone|iPad|iPod/i.test(ua);
+      const isAndroid = /Android/i.test(ua);
+      const safeName = `${currentAlbum.event_date}_${(photo.file_name || `photo_${currentPhotoIdx + 1}`).replace(/\.[^.]+$/, '')}.jpg`;
+
+      // 1) 카카오톡 인앱 브라우저: 외부 브라우저로 바로 이동 유도
+      if (isKakao) {
+        if (confirm('카카오톡 안에서는 버튼 저장이 제한됩니다.\n외부 브라우저(Chrome/Safari)로 열어서 저장할까요?\n(취소를 누르면 사진을 꾹 눌러 바로 저장할 수 있습니다)')) {
+          window.location.href = `kakaotalk://web/openExternal?url=${encodeURIComponent(window.location.href)}`;
+        }
+        return;
+      }
+
+      // 2) 안드로이드: Cloudinary 강제 다운로드 URL로 즉시 저장
+      if (isAndroid && photo.image_url.includes('/image/upload/')) {
+        window.location.href = getCloudinaryDownloadUrl(photo.image_url);
+        return;
+      }
+
       const origText = downloadOneBtn.textContent;
       downloadOneBtn.textContent = '저장 중...';
       downloadOneBtn.disabled = true;
@@ -384,17 +409,28 @@
       try {
         const res = await fetch(photo.image_url);
         const blob = await res.blob();
+
+        // 3) 아이폰(Safari 등): 공유 시트의 '이미지 저장'으로 사진 앱에 바로 저장
+        if (isIOS && navigator.canShare) {
+          const file = new File([blob], safeName, { type: 'image/jpeg' });
+          if (navigator.canShare({ files: [file] })) {
+            await navigator.share({ files: [file] });
+            return;
+          }
+        }
+
+        // 4) PC 및 기타 브라우저
         const blobUrl = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = blobUrl;
-        const safeName = (photo.file_name || `photo_${currentPhotoIdx + 1}`).replace(/\.[^.]+$/, '') + '.jpg';
-        a.download = `${currentAlbum.event_date}_${safeName}`;
+        a.download = safeName;
         document.body.appendChild(a);
         a.click();
         a.remove();
         setTimeout(() => URL.revokeObjectURL(blobUrl), 3000);
       } catch (err) {
-        window.open(photo.image_url, '_blank');
+        if (err.name === 'AbortError') return;
+        window.location.href = getCloudinaryDownloadUrl(photo.image_url);
       } finally {
         downloadOneBtn.textContent = origText;
         downloadOneBtn.disabled = false;
