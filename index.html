@@ -126,7 +126,7 @@
   </div>
 
   <footer class="py-6 text-center text-xs text-slate-400">
-    CH PLUS+ Worship Gallery
+    CH PLUS+ Worship Gallery · v1.1
   </footer>
 
   <script>
@@ -171,6 +171,15 @@
     const isAndroidWebView = isAndroid && (/\bwv\b/i.test(ua) || /Version\/\d+\.\d+/i.test(ua)) && !/SamsungBrowser|Whale|EdgA|Firefox/i.test(ua);
     const isIOSWebView = isIOS && /AppleWebKit/i.test(ua) && !/Safari/i.test(ua) && !/CriOS|FxiOS|EdgiOS|Whale/i.test(ua);
     const isInAppBrowser = isKnownInApp || isAndroidWebView || isIOSWebView;
+
+    // Cloudinary 목록용 가벼운 썸네일 URL 생성 (트래픽 절감)
+    function toThumbUrl(url) {
+      if (!url) return '';
+      if (url.includes('res.cloudinary.com') && url.includes('/upload/') && !url.includes('/upload/w_')) {
+        return url.replace('/upload/', '/upload/w_450,c_limit,q_auto,f_auto/');
+      }
+      return url;
+    }
 
     // WebView에서도 동작하는 안전한 텍스트 복사
     async function copyText(text) {
@@ -335,7 +344,7 @@
         <article onclick="openAlbum('${a.id}', true)"
           class="bg-white rounded-2xl overflow-hidden border border-slate-200 shadow-sm hover:shadow-md active:scale-[0.98] transition cursor-pointer flex flex-col">
           <div class="relative aspect-[4/3] bg-slate-200 overflow-hidden">
-            <img src="${escapeHtml(a.cover_url || '')}" alt="${escapeHtml(a.title)}" loading="lazy"
+            <img src="${escapeHtml(toThumbUrl(a.cover_url || ''))}" alt="${escapeHtml(a.title)}" loading="lazy"
               class="w-full h-full object-cover" />
             <span class="absolute bottom-2 right-2 bg-black/60 text-white text-[11px] font-semibold px-2 py-0.5 rounded-md backdrop-blur-sm">
               ${a.photo_count}장
@@ -389,7 +398,7 @@
       photoGrid.innerHTML = photos.map((p, idx) => `
         <button onclick="openLightbox(${idx})"
           class="aspect-square bg-slate-200 rounded-lg overflow-hidden active:opacity-80 transition focus:outline-none">
-          <img src="${escapeHtml(p.image_url)}" alt="${escapeHtml(p.file_name)}" loading="lazy"
+          <img src="${escapeHtml(toThumbUrl(p.image_url))}" alt="${escapeHtml(p.file_name)}" loading="lazy"
             class="w-full h-full object-cover" />
         </button>
       `).join('');
@@ -420,8 +429,18 @@
     function updateLightboxImage() {
       const photo = currentPhotos[currentPhotoIdx];
       if (!photo) return;
-      lightboxImg.src = photo.image_url;
       lightboxCounter.textContent = `${currentPhotoIdx + 1} / ${currentPhotos.length}`;
+      if (lightboxImg.getAttribute('src') !== photo.image_url) {
+        lightboxImg.style.opacity = '0';
+        lightboxImg.onload = () => { lightboxImg.style.opacity = '1'; };
+        lightboxImg.onerror = () => { lightboxImg.style.opacity = '1'; };
+        lightboxImg.src = photo.image_url;
+        if (lightboxImg.complete && lightboxImg.naturalWidth > 0) {
+          lightboxImg.style.opacity = '1';
+        }
+      } else {
+        lightboxImg.style.opacity = '1';
+      }
     }
 
     function movePhoto(step) {
